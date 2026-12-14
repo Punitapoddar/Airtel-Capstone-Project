@@ -40,5 +40,3 @@ python part_a_imputation.py
 ```
 
 The output files are saved in the `data/clean/` and `outputs/` folders.
-# Airtel-Capstone-Project
-Airtel Data Analytics Capstone Project
