@@ -7,7 +7,7 @@ Three audit findings that could distort a churn prediction model are missing ten
 I used the plan-wise median to impute missing monthly charges because it produced the lowest Mean Absolute Error (MAE) of ₹50.25. In comparison, global median produced an MAE of ₹187.15 and global mean produced an MAE of ₹194.38. Choosing global median instead of plan-wise median would cost approximately ₹136.90 more per subscriber in prediction error. Global median could be a better choice when plan-wise data is too limited or unreliable to calculate a representative median.
 
 ## How to Run
-### How to Run
+
 
 **1. Install required libraries**
 
@@ -40,3 +40,5 @@ python part_a_imputation.py
 ```
 
 The output files are saved in the `data/clean/` and `outputs/` folders.
+# Airtel-Capstone-Project
+Airtel Data Analytics Capstone Project
