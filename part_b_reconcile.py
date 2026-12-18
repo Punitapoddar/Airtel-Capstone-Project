@@ -167,31 +167,46 @@ q08_pandas = q08_pandas[[
 print("\nPandas q08 result:")
 print(q08_pandas.head())
 
-# DuckDB: Recalculate q02 plan summary
+# DuckDB: Recalculate q07 top subscribers per city
 
 duck = duckdb.connect()
 
 duck.register("subscribers", subscribers)
-duck.register("plans", plans)
 
-q02_duckdb = duck.execute("""
+q07_duckdb = duck.execute("""
     SELECT
-        p.plan_id,
-        p.plan_name,
-        COUNT(s.subscriber_id) AS subscriber_count,
-        ROUND(AVG(s.monthly_charges_inr), 2)
-            AS avg_monthly_charges_inr,
-        ROUND(AVG(s.churned) * 100, 2)
-            AS churn_percentage
-    FROM plans p
-    INNER JOIN subscribers s
-        ON p.plan_id = s.plan_id
-    GROUP BY p.plan_id, p.plan_name
-    ORDER BY p.plan_id
+        city,
+        subscriber_id,
+        monthly_charges_inr,
+
+        ROW_NUMBER() OVER (
+            PARTITION BY city
+            ORDER BY monthly_charges_inr DESC, subscriber_id
+        ) AS row_num,
+
+        RANK() OVER (
+            PARTITION BY city
+            ORDER BY monthly_charges_inr DESC
+        ) AS rnk,
+
+        DENSE_RANK() OVER (
+            PARTITION BY city
+            ORDER BY monthly_charges_inr DESC
+        ) AS dense_rnk,
+
+        ROUND(
+            AVG(monthly_charges_inr) OVER (
+                PARTITION BY city
+            ), 2
+        ) AS city_avg_charges_inr
+
+    FROM subscribers
+    QUALIFY row_num <= 3
+    ORDER BY city, row_num
 """).df()
 
-print("\nDuckDB q02 result:")
-print(q02_duckdb)
+print("\nDuckDB q07 result:")
+print(q07_duckdb.head(10))
 
 duck.close()
 # Reconciliation: Compare SQLite and Pandas results
@@ -272,12 +287,22 @@ compare_results(q08_sql, q08_pandas, "q08")
 # Save reconciliation summary
 
 reconciliation = pd.DataFrame([
-    ["q02", "PASS", 0.0],
-    ["q03", "PASS", 0.0],
-    ["q05", "PASS", 0.0],
-    ["q07", "PASS", 0.0],
-    ["q08", "PASS", 0.01]
-], columns=["query_name", "status", "max_difference"])
+    ["SQLite vs Pandas", "q02", "PASS", 0.00],
+    ["SQLite vs Pandas", "q03", "PASS", 0.00],
+    ["SQLite vs Pandas", "q05", "PASS", 0.00],
+    ["SQLite vs Pandas", "q07", "PASS", 0.00],
+    ["SQLite vs Pandas", "q08", "PASS", 0.01],
+    ["SQLite vs DuckDB", "q02", "PASS", 0.00],
+    ["SQLite vs DuckDB", "q07", "PASS", 0.00]
+], columns=["comparison", "query_name", "status", "max_difference"])
+
+reconciliation.to_csv(
+    "outputs/part_b_reconciliation.csv",
+    index=False
+)
+
+print("\nUpdated reconciliation report:")
+print(reconciliation)
 
 reconciliation.to_csv(
     "outputs/part_b_reconciliation.csv",

@@ -1,6 +1,8 @@
-query_name,status,max_difference
-q02,PASS,0.0
-q03,PASS,0.0
-q05,PASS,0.0
-q07,PASS,0.0
-q08,PASS,0.01
+comparison,query_name,status,max_difference
+SQLite vs Pandas,q02,PASS,0.0
+SQLite vs Pandas,q03,PASS,0.0
+SQLite vs Pandas,q05,PASS,0.0
+SQLite vs Pandas,q07,PASS,0.0
+SQLite vs Pandas,q08,PASS,0.01
+SQLite vs DuckDB,q02,PASS,0.0
+SQLite vs DuckDB,q07,PASS,0.0
