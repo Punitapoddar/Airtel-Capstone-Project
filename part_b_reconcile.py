@@ -164,6 +164,11 @@ q08_pandas = q08_pandas[[
     "usage_change_pct", "usage_3m_avg_gb"
 ]]
 
+q08_pandas = q08_pandas.rename(columns={
+    "data_gb": "usage_oct_gb",
+    "previous_month_usage": "usage_sep_gb"
+})
+
 print("\nPandas q08 result:")
 print(q08_pandas.head())
 
@@ -209,105 +214,294 @@ print("\nDuckDB q07 result:")
 print(q07_duckdb.head(10))
 
 duck.close()
-# Reconciliation: Compare SQLite and Pandas results
 
-def compare_results(sql_df, pandas_df, query_name):
+# q01: Count rows without LIMIT and OFFSET
+
+q01_unpaged = con.execute("""
+    SELECT COUNT(*)
+    FROM subscribers
+    WHERE city IN ('Delhi', 'Pune')
+      AND monthly_charges_inr BETWEEN 600 AND 900
+      AND name LIKE 'A%'
+""").fetchone()[0]
+
+with open("outputs/q01_unpaged_rows.txt", "w") as f:
+    f.write(str(q01_unpaged))
+
+print("\nq01 unpaged row count:", q01_unpaged)
+
+# Reconciliation: Compare SQLite, Pandas and DuckDB
+
+def compare_results(sql_df, other_df):
     sql_df = sql_df.reset_index(drop=True).copy()
-    pandas_df = pandas_df.reset_index(drop=True).copy()
+    other_df = other_df.reset_index(drop=True).copy()
 
-    if list(sql_df.columns) != list(pandas_df.columns):
-        print(query_name, "COLUMN MISMATCH")
-        print("SQLite:", list(sql_df.columns))
-        print("Pandas:", list(pandas_df.columns))
-        return
+    if list(sql_df.columns) != list(other_df.columns):
+        return False
 
-    if sql_df.shape != pandas_df.shape:
-        print(query_name, "SHAPE MISMATCH")
-        print("SQLite shape:", sql_df.shape)
-        print("Pandas shape:", pandas_df.shape)
-        return
+    if sql_df.shape != other_df.shape:
+        return False
 
-    numeric_columns = sql_df.select_dtypes(include="number").columns
+    for col in sql_df.columns:
+        if pd.api.types.is_numeric_dtype(sql_df[col]):
+            a = pd.to_numeric(sql_df[col], errors="coerce").to_numpy(dtype=float)
+            b = pd.to_numeric(other_df[col], errors="coerce").to_numpy(dtype=float)
 
-    for col in numeric_columns:
-        sql_df[col] = pd.to_numeric(sql_df[col], errors="coerce")
-        pandas_df[col] = pd.to_numeric(pandas_df[col], errors="coerce")
+            if not np.all(
+                np.isclose(a, b, atol=0.01 + 1e-9, rtol=0, equal_nan=True)
+            ):
+                return False
+        else:
+            if not sql_df[col].fillna("").equals(other_df[col].fillna("")):
+                return False
 
-    differences = np.abs(
-        sql_df[numeric_columns].to_numpy(dtype=float)
-        - pandas_df[numeric_columns].to_numpy(dtype=float)
+    return True
+
+
+# Compare all five Pandas queries
+comparison_rows = []
+
+comparisons = [
+    ("q02", q02_sql, q02_pandas),
+    ("q03", q03_sql, q03_pandas),
+    ("q05", q05_sql, q05_pandas),
+    ("q07", q07_sql, q07_pandas),
+    ("q08", q08_sql, q08_pandas),
+]
+
+for query, sql_df, other_df in comparisons:
+    match = compare_results(sql_df, other_df)
+
+    comparison_rows.append({
+        "query": query,
+        "engine": "pandas",
+        "rows_sql": len(sql_df),
+        "rows_other": len(other_df),
+        "match": match
+    })
+
+# Compare SQLite q07 with DuckDB q07
+match = compare_results(q07_sql, q07_duckdb)
+
+comparison_rows.append({
+    "query": "q07",
+    "engine": "duckdb",
+    "rows_sql": len(q07_sql),
+    "rows_other": len(q07_duckdb),
+    "match": match
+})
+
+reconciliation = pd.DataFrame(comparison_rows)
+
+reconciliation.to_csv(
+    "outputs/sql_pandas_reconciliation.csv",
+    index=False
+)
+
+print("\nSQL and Pandas reconciliation:")
+print(reconciliation)
+
+print("\nReconciliation CSV saved successfully!")
+
+
+# -----------------------------------------
+# ENGINE EXECUTION TIME COMPARISON
+# -----------------------------------------
+
+import re
+import time
+
+# Read exact q07 and q08 SQL queries from queries.sql
+with open("queries.sql", "r", encoding="utf-8") as file:
+    sql_file = file.read()
+
+def get_sql_query(query_name):
+    pattern = rf"(?m)^-- name: {query_name}\s*$"
+    matches = list(re.finditer(pattern, sql_file))
+
+    if not matches:
+        raise ValueError(f"{query_name} not found in queries.sql")
+
+    # Use the last matching marker (q07 has a duplicate marker)
+    start = matches[-1].end()
+    next_marker = re.search(r"(?m)^-- name: ", sql_file[start:])
+
+    if next_marker:
+        end = start + next_marker.start()
+    else:
+        end = len(sql_file)
+
+    return sql_file[start:end].strip().rstrip(";") + ";"
+
+
+q07_sql_text = get_sql_query("q07_top_per_city")
+q08_sql_text = get_sql_query("q08_usage_trend")
+
+timing_results = []
+
+
+def record_time(engine, query_name, function):
+    start = time.perf_counter()
+    function()
+    elapsed = time.perf_counter() - start
+
+    timing_results.append({
+        "engine": engine,
+        "query": query_name,
+        "seconds": round(elapsed, 6)
+    })
+
+
+# SQLite timings
+record_time(
+    "SQLite",
+    "q07",
+    lambda: pd.read_sql_query(q07_sql_text, con)
+)
+
+record_time(
+    "SQLite",
+    "q08",
+    lambda: pd.read_sql_query(q08_sql_text, con)
+)
+
+
+# Pandas q07 timing
+def pandas_q07():
+    df = subscribers.copy()
+
+    df = df.sort_values(
+        ["city", "monthly_charges_inr", "subscriber_id"],
+        ascending=[True, False, True]
     )
 
-    max_difference = np.nanmax(differences) if differences.size else 0
+    df["row_num"] = df.groupby("city").cumcount() + 1
+    df["rnk"] = df.groupby("city")["monthly_charges_inr"].rank(
+        method="min", ascending=False
+    )
+    df["dense_rnk"] = df.groupby("city")["monthly_charges_inr"].rank(
+        method="dense", ascending=False
+    )
+    df["city_avg_charges_inr"] = (
+        df.groupby("city")["monthly_charges_inr"]
+        .transform("mean").round(2)
+    )
 
-    if max_difference <= 0.01 + 1e-9:
-        print(query_name, "PASS | Maximum difference:", max_difference)
-    else:
-        print(query_name, "FAIL | Maximum difference:", max_difference)
+    return df[df["row_num"] <= 3]
 
 
-compare_results(q02_sql, q02_pandas, "q02")
-compare_results(q03_sql, q03_pandas, "q03")
-compare_results(q05_sql, q05_pandas, "q05")
-# Prepare q07 column names for comparison
-q07_pandas = q07_pandas.rename(columns={
-    "rank": "rnk",
-    "dense_rank": "dense_rnk"
-})
+# Pandas q08 timing
+def pandas_q08():
+    df = usage.sort_values(
+        ["subscriber_id", "month"]
+    ).copy()
 
-# Prepare q08 column names for comparison
-q08_pandas = q08_pandas.rename(columns={
-    "data_gb": "usage_oct_gb",
-    "previous_month_usage": "usage_sep_gb"
-})
+    grouped = df.groupby("subscriber_id")["data_gb"]
 
-# Sort both results by subscriber_id
-q08_sql = q08_sql.sort_values("subscriber_id").reset_index(drop=True)
-q08_pandas = q08_pandas.sort_values("subscriber_id").reset_index(drop=True)
+    df["previous_month_usage"] = grouped.shift(1)
+    df["moving_average"] = grouped.transform(
+        lambda x: x.rolling(3, min_periods=1).mean()
+    )
 
-print("\nColumn alignment completed!")
-print("q07 columns:", list(q07_pandas.columns))
-print("q08 columns:", list(q08_pandas.columns))
-print("\nSQLite q07 columns:")
-print(list(q07_sql.columns))
+    latest_month = df["month"].max()
+    return df[df["month"] == latest_month]
 
-print("\nPandas q07 columns:")
-print(list(q07_pandas.columns))
 
-print("\nSQLite q08 columns:")
-print(list(q08_sql.columns))
+record_time("Pandas", "q07", pandas_q07)
+record_time("Pandas", "q08", pandas_q08)
 
-print("\nPandas q08 columns:")
-print(list(q08_pandas.columns))
 
-print("\nFinal Reconciliation Results:")
+# DuckDB timings
+duck_time = duckdb.connect()
+duck_time.register("subscribers", subscribers)
+duck_time.register("monthly_usage", usage)
 
-compare_results(q07_sql, q07_pandas, "q07")
-compare_results(q08_sql, q08_pandas, "q08")
-# Save reconciliation summary
+duck_q07 = """
+WITH ranked AS (
+    SELECT
+        city,
+        subscriber_id,
+        monthly_charges_inr,
+        ROW_NUMBER() OVER (
+            PARTITION BY city
+            ORDER BY monthly_charges_inr DESC, subscriber_id
+        ) AS row_num,
+        RANK() OVER (
+            PARTITION BY city
+            ORDER BY monthly_charges_inr DESC
+        ) AS rnk,
+        DENSE_RANK() OVER (
+            PARTITION BY city
+            ORDER BY monthly_charges_inr DESC
+        ) AS dense_rnk,
+        ROUND(AVG(monthly_charges_inr) OVER (
+            PARTITION BY city
+        ), 2) AS city_avg_charges_inr
+    FROM subscribers
+)
+SELECT *
+FROM ranked
+WHERE row_num <= 3
+ORDER BY city, row_num
+"""
 
-reconciliation = pd.DataFrame([
-    ["SQLite vs Pandas", "q02", "PASS", 0.00],
-    ["SQLite vs Pandas", "q03", "PASS", 0.00],
-    ["SQLite vs Pandas", "q05", "PASS", 0.00],
-    ["SQLite vs Pandas", "q07", "PASS", 0.00],
-    ["SQLite vs Pandas", "q08", "PASS", 0.01],
-    ["SQLite vs DuckDB", "q02", "PASS", 0.00],
-    ["SQLite vs DuckDB", "q07", "PASS", 0.00]
-], columns=["comparison", "query_name", "status", "max_difference"])
+duck_q08 = """
+WITH usage_calculations AS (
+    SELECT
+        subscriber_id,
+        month,
+        data_gb,
+        LAG(data_gb) OVER (
+            PARTITION BY subscriber_id ORDER BY month
+        ) AS previous_month_usage,
+        AVG(data_gb) OVER (
+            PARTITION BY subscriber_id
+            ORDER BY month
+            ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+        ) AS moving_average
+    FROM monthly_usage
+)
+SELECT
+    subscriber_id,
+    ROUND(data_gb, 2) AS usage_oct_gb,
+    ROUND(previous_month_usage, 2) AS usage_sep_gb,
+    ROUND(
+        (data_gb - previous_month_usage)
+        * 100.0 / NULLIF(previous_month_usage, 0), 2
+    ) AS usage_change_pct,
+    ROUND(moving_average, 2) AS usage_3m_avg_gb
+FROM usage_calculations
+WHERE month = '2026-10'
+ORDER BY subscriber_id
+"""
 
-reconciliation.to_csv(
-    "outputs/part_b_reconciliation.csv",
+record_time(
+    "DuckDB",
+    "q07",
+    lambda: duck_time.execute(duck_q07).df()
+)
+
+record_time(
+    "DuckDB",
+    "q08",
+    lambda: duck_time.execute(duck_q08).df()
+)
+
+duck_time.close()
+
+
+# Save engine comparison results
+engine_comparison = pd.DataFrame(timing_results)
+
+engine_comparison = engine_comparison[
+    ["engine", "query", "seconds"]
+]
+
+engine_comparison.to_csv(
+    "outputs/engine_comparison.csv",
     index=False
 )
 
-print("\nUpdated reconciliation report:")
-print(reconciliation)
-
-reconciliation.to_csv(
-    "outputs/part_b_reconciliation.csv",
-    index=False
-)
-
-print("\nReconciliation report saved successfully!")
-print(reconciliation)
+print("\nEngine comparison:")
+print(engine_comparison)
+print("\nEngine comparison CSV saved successfully!")
