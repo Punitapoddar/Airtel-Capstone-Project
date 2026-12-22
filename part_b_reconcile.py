@@ -163,6 +163,7 @@ q08_pandas = q08_pandas[[
     "subscriber_id", "data_gb", "previous_month_usage",
     "usage_change_pct", "usage_3m_avg_gb"
 ]]
+# Rename columns to match SQLite output
 
 q08_pandas = q08_pandas.rename(columns={
     "data_gb": "usage_oct_gb",
