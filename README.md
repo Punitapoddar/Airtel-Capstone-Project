@@ -141,3 +141,58 @@ The Interquartile Range (IQR) method was used to identify unusually high resolut
 - **Loose threshold (k = 3.0):** Flags fewer cases but may miss unusual resolution times.
 
 Outliers should be investigated rather than automatically deleted because they may represent genuine customer service problems.
+
+
+# Part D — Churn Model, Leakage Check and Outreach Threshold
+
+## D-1: Data Leakage
+
+Two leakage features were identified:
+
+1. `retention_offer_declined` — records whether a subscriber declined a retention offer. This information may become available only after a retention intervention, so it should not be used for an earlier churn prediction.
+2. `cancellation_reason` — records the reason for cancellation. This is known after cancellation and directly reveals the outcome, making it complete target leakage.
+
+The single-feature AUC values were 0.9233 and 1.0000 respectively.
+
+The clean model achieved a test ROC-AUC of 0.8602, while the model containing leakage features achieved 1.0000.
+
+**Production safeguard:** Maintain a feature-availability audit that checks when each feature becomes available. Reject features recorded after the prediction timestamp and investigate suspiciously high single-feature AUC values.
+
+## D-2: Model Selection
+
+Sixteen machine learning models were evaluated using stratified five-fold cross-validation.
+
+Logistic Regression was selected because it achieved the highest mean CV ROC-AUC of 0.8783 and a mean CV F1-score of 0.5447.
+
+Its mean training accuracy was 0.9024 and mean CV accuracy was 0.8984, showing a small generalization gap.
+
+Two rejected model examples:
+
+- Unlimited Decision Tree (entropy): Training accuracy 1.0000 but CV accuracy 0.8419 and CV AUC 0.6708. This indicates severe overfitting.
+- Random Forest (100 trees): Training accuracy 0.9999 but CV accuracy 0.8906 and CV AUC 0.8509. It is more complex and did not outperform Logistic Regression.
+
+**Selected model cost:** Logistic Regression is fast and interpretable, but its linear decision boundary may miss complex nonlinear relationships.
+
+## Business Threshold
+
+The selected outreach threshold was 0.30.
+
+- Maximum estimated net value: INR 27,160.
+- F1-optimal threshold: 0.25.
+- Net value at F1-optimal threshold: INR 26,700.
+- When contact cost doubled to INR 1,000, the best tested threshold became 0.70.
+
+## Churn Risk Segmentation
+
+Out-of-fold ROC-AUC: 0.8727.
+
+| Risk Band | Subscribers | Actual Churn Rate |
+|---|---:|---:|
+| High | 352 | 56.25% |
+| Medium | 260 | 19.23% |
+| Low | 1776 | 4.67% |
+
+Risk bands were created using the selected 0.30 threshold:
+- High: probability >= 0.30
+- Medium: probability >= 0.15 and < 0.30
+- Low: probability < 0.15
