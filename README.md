@@ -73,3 +73,71 @@ I tested five invalid database insertions to verify that the database constraint
 5. **Foreign Key Constraint (fk_unknown_subscriber):** Prevents inserting a ticket for a subscriber ID that does not exist, such as S9999. Without it, tickets could become orphan records and could not be linked to a valid subscriber.
 
 All five invalid insertions raised database integrity errors, confirming that the constraints were working correctly.
+
+## Part C — Statistical Analysis
+
+### C-1. Hypothesis Testing
+
+All hypothesis tests use a significance level of 0.05.
+
+| Test | Null Hypothesis (H0) | Alternative Hypothesis (H1) | Test Used | Result |
+|---|---|---|---|---|
+| T1 | Mean resolution time = 24 hours | Mean resolution time is not 24 hours | One-sample t-test | Reject H0 |
+| T2 | Weekday and weekend mean resolution times are equal | Their means are different | Independent two-sample t-test | Fail to reject H0 |
+| T3 | Mean paired agent difference = 0 | Mean paired agent difference is not 0 | Paired t-test | Reject H0 |
+| T4 | All four metro cities have equal mean resolution times | At least one city mean differs | One-way ANOVA | Reject H0 |
+| T5 | City and channel are independent | City and channel are associated | Chi-square test | Reject H0 |
+
+**Explanation for the care manager:**
+
+- T1: Average resolution time is significantly different from the 24-hour benchmark.
+- T2: We do not have sufficient evidence that weekday and weekend resolution times differ.
+- T3: There is a significant difference in agent performance before and after the comparison period.
+- T4: Average resolution time varies significantly across the four metro cities.
+- T5: The support channel used is associated with the city.
+
+### C-2. Confidence Intervals and Error Rates
+
+The simulation used 2,000 repetitions for each scenario.
+
+| True Mean | Sample Size | Observed Rejection Rate |
+|---|---:|---:|
+| 24 | 40 | 0.0685 |
+| 28 | 40 | 0.2600 |
+| 24 | 160 | 0.0555 |
+| 28 | 160 | 0.8915 |
+
+**Interpretation:**
+
+- When the true mean is 24, the rejection rate estimates the Type I error rate. It is 6.85% for 40 tickets and 5.55% for 160 tickets.
+- When the true mean is 28, the rejection rate estimates statistical power. Power increases from 26.00% to 89.15% when the sample size increases from 40 to 160.
+- Increasing the sample size improves the ability to detect a real difference.
+- The larger sample requires 120 additional tickets per test, which is three times the original sample size.
+
+### C-3. Chart Communication
+
+**Target audience:** Customer care managers and operations teams.
+
+1. **Average Resolution Hours by City:** The bar chart compares average resolution time across Bengaluru, Delhi, Hyderabad, and Mumbai. It helps managers identify cities with higher average resolution times. A bar chart is suitable for comparing categories.
+
+2. **Distribution of Resolution Hours:** The histogram shows how ticket resolution times are distributed. It helps identify common resolution ranges and unusually long cases. A histogram is suitable for showing the distribution of numerical data.
+
+3. **Subscriber Features Correlation Matrix:** The heatmap displays relationships between numerical subscriber features. It helps identify positive and negative correlations. A heatmap makes correlation patterns easier to compare visually.
+
+### C-4. Outlier Review Policy
+
+The Interquartile Range (IQR) method was used to identify unusually high resolution times.
+
+| IQR Multiplier | Outliers Identified |
+|---|---:|
+| k = 1.0 | 254 |
+| k = 1.5 | 160 |
+| k = 3.0 | 34 |
+
+**Recommended policy:** Use k = 1.5 as the primary threshold for manual review. It provides a balanced approach by identifying 160 unusually high values without being as strict as k = 1.0.
+
+- **Strict threshold (k = 1.0):** Flags more cases, increasing manual review workload.
+- **Standard threshold (k = 1.5):** Provides a balanced number of cases for investigation.
+- **Loose threshold (k = 3.0):** Flags fewer cases but may miss unusual resolution times.
+
+Outliers should be investigated rather than automatically deleted because they may represent genuine customer service problems.
