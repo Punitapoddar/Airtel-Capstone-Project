@@ -196,3 +196,71 @@ Risk bands were created using the selected 0.30 threshold:
 - High: probability >= 0.30
 - Medium: probability >= 0.15 and < 0.30
 - Low: probability < 0.15
+
+
+---
+
+# Part E – Interactive Streamlit Dashboard
+
+## Overview
+
+Developed an interactive dashboard using Streamlit to analyze Airtel customer churn and explore machine learning predictions.
+
+## Dashboard Features
+
+1. **Overview**
+   - Total customers
+   - Active customers
+   - Churned customers
+   - Actual churn rate
+
+2. **Customer Analytics**
+   - Customer distribution by contract
+   - Service type analysis
+   - Average monthly charges
+   - Customer tenure analysis
+
+3. **Churn Risk Analysis**
+   - High-risk customers
+   - Medium-risk customers
+   - Low-risk customers
+   - Predicted churn probabilities
+
+4. **Model Performance**
+   - Machine learning model comparison
+   - AUC and F1 score analysis
+   - Threshold analysis
+
+5. **Customer Explorer**
+   - Search customers using Subscriber ID
+   - View individual customer information
+   - Explore predicted churn probability and risk category
+
+## Technologies Used
+
+- Python
+- Streamlit
+- Pandas
+- NumPy
+- Scikit-learn
+- Matplotlib
+
+## How to Run
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Start the dashboard:
+
+```bash
+python -m streamlit run app.py
+```
+
+Open the local URL displayed in the terminal.
+
+## Project Status
+
+Parts A, B, C, D and E developed as part of the Airtel Customer Churn Prediction Capstone Project.
