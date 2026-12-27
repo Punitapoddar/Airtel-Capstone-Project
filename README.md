@@ -200,52 +200,182 @@ Risk bands were created using the selected 0.30 threshold:
 
 ---
 
-# Part E – Interactive Streamlit Dashboard
+# Part E — Customer Care Intelligence System
 
 ## Overview
 
-Developed an interactive dashboard using Streamlit to analyze Airtel customer churn and explore machine learning predictions.
+Part E extends the Airtel Customer Churn Prediction project into a customer-care intelligence system. It combines structured ticket extraction, retrieval-augmented generation (RAG), prompt guardrails, an interactive Streamlit dashboard, and churn-aware ticket prioritization.
 
-## Dashboard Features
+## E1 — Structured Ticket Extraction
 
-1. **Overview**
-   - Total customers
-   - Active customers
-   - Churned customers
-   - Actual churn rate
+Implemented a strict JSON extraction pipeline using `contract.py` and `part_e_extract.py`.
 
-2. **Customer Analytics**
-   - Customer distribution by contract
-   - Service type analysis
-   - Average monthly charges
-   - Customer tenure analysis
+The extraction contract contains:
+- Reasoning
+- Customer name
+- Product
+- Issue type
+- Urgency
+- Refund requested
+- Amount in INR
 
-3. **Churn Risk Analysis**
-   - High-risk customers
-   - Medium-risk customers
-   - Low-risk customers
-   - Predicted churn probabilities
+The pipeline parses JSON strictly, validates field types and allowed values, and retries invalid responses using feedback. Malformed JSON is never automatically repaired.
 
-4. **Model Performance**
-   - Machine learning model comparison
-   - AUC and F1 score analysis
-   - Threshold analysis
+### Extraction trade-off
 
-5. **Customer Explorer**
-   - Search customers using Subscriber ID
-   - View individual customer information
-   - Explore predicted churn probability and risk category
+| Maximum attempts | Accepted | Rejected | Mean attempts |
+|---:|---:|---:|---:|
+| 1 | 230 | 70 | 1.0000 |
+| 2 | 293 | 7 | 1.2333 |
+| 3 | 293 | 7 | 1.2567 |
 
-## Technologies Used
+Two attempts improve accepted extractions from 230 to 293, recovering 63 additional tickets. A third attempt produces no additional accepted tickets while increasing model calls and prompt length.
 
-- Python
-- Streamlit
-- Pandas
-- NumPy
-- Scikit-learn
-- Matplotlib
+**Selected configuration: 2 attempts.**
 
-## How to Run
+The remaining 7 rejected tickets demonstrate that malformed responses cannot always be recovered and should be routed for manual review.
+
+Issue-type agreement on accepted extractions: **100%**.
+
+Prompt-cleaning measurements from the supplied first 300 tickets:
+- Characters before: 28,905
+- Characters after: 28,469
+- Reduction: 1.51%
+
+The cleaning function follows the specified rule: remove exclamation marks and normalize whitespace. These are the measured values from the supplied dataset.
+
+Outputs:
+- `outputs/extraction_tradeoff.csv`
+- `outputs/extraction_results.csv`
+- `outputs/extraction_quality.json`
+- `outputs/prompt_cleaning.json`
+
+## E2 — Retrieval-Augmented Generation
+
+Implemented retrieval in `rag.py` using the provided knowledge-base articles and questions.
+
+The retrieval evaluation compares:
+- Article-level and window-level retrieval.
+- Different top-k values.
+- Multiple similarity thresholds.
+
+Selected configuration:
+- Retrieval strategy: Article
+- Top-k: 3
+- Similarity threshold: 0.30
+
+The selected configuration provides a balance between retrieving relevant knowledge and avoiding unsupported answers.
+
+Outputs:
+- `outputs/retrieval_eval.csv`
+- `outputs/rag_choice.json`
+
+## E3 — Prompt Guardrails and Rate Limiting
+
+Implemented input guardrails and rate limiting in `guards.py`.
+
+The system checks for:
+- Empty inputs.
+- Inputs exceeding the permitted length.
+- Prompt-injection keywords.
+- Repeated-character abuse.
+
+The rate limiter allows up to 10 calls within a 60-second window.
+
+Prompt-ablation evaluation showed:
+- Baseline prompt: 16 hallucinations and 4 injection-compliance cases.
+- Six-rule prompt: 0 hallucinations and 0 injection-compliance cases.
+
+Outputs:
+- `outputs/prompt_ablation.csv`
+- `outputs/guard_results.csv`
+- `outputs/rate_limit_results.csv`
+
+## E4 — Interactive Streamlit Dashboard and Care Desk
+
+Extended `app.py` with a Care Desk (RAG) page while retaining the existing dashboard functionality.
+
+The dashboard provides:
+- Customer overview and analytics.
+- Churn-risk analysis.
+- Model performance and threshold analysis.
+- Customer-level exploration.
+- Knowledge-base question answering through the Care Desk.
+
+The Care Desk uses retrieval and guardrails to restrict answers to supported telecom information.
+
+Manual validation examples:
+- An in-scope question about early closure fees returned a knowledge-base answer.
+- An out-of-scope question returned the configured fallback response.
+- A prompt-injection attempt was blocked.
+- Conversation history was displayed.
+
+Dashboard tests: **5 passed**.
+
+Test output: `outputs/pytest_app.txt`
+
+## E5 — Churn-Aware Priority Queue
+
+Implemented `part_e_queue.py` to compare two ticket-prioritization strategies:
+
+1. **Urgency-only:** sorts by urgency, ticket creation time, and ticket ID.
+2. **Risk-aware:** sorts by urgency, churn-risk band, ticket creation time, and ticket ID.
+
+The top 25 tickets are selected for each queue.
+
+Actual churn labels are used to evaluate queue outcomes. Predicted churn probabilities are used for risk ranking.
+
+### Queue evaluation
+
+| Metric | Result |
+|---|---:|
+| Base churn rate | 0.1386 |
+| Urgency-only distinct subscribers | 25 |
+| Urgency-only churn rate | 0.12 |
+| Risk-aware distinct subscribers | 23 |
+| Risk-aware churn rate | 0.6087 |
+| Risk-aware lift | 4.39 |
+| Low-band tickets in urgency-only queue | 17 |
+
+The risk-aware queue achieves a churn rate of 60.87%, compared with the 13.86% base churn rate, giving a lift of 4.39.
+
+This demonstrates that combining ticket urgency with customer churn risk can help direct retention attention toward higher-risk customers. However, it pushes lower-risk tickets down the queue, so an urgency-only approach may still be appropriate when immediate service severity must take priority.
+
+Outputs:
+- `outputs/priority_queue.csv`
+- `outputs/queue_evaluation.json`
+
+## Project Trade-off Ledger
+
+| Part | Alternatives compared | Evidence | Selected approach | Cost or limitation |
+|---|---|---|---|---|
+| A-2 | Imputation alternatives | `outputs/imputation_experiment.csv` | Selected imputation approach documented in Part A | Imputed values introduce uncertainty |
+| B-1 | SQL and analytical engine alternatives | `outputs/engine_comparison.csv` | Selected engine based on comparison | Engine-specific behaviour may differ |
+| C-2 | Statistical estimates and uncertainty | `outputs/confidence_intervals.csv`, `outputs/error_rates.csv` | Reported estimates with uncertainty | Estimates depend on the sample |
+| C-4 | Outlier handling alternatives | `outputs/outliers.csv` | Review outliers rather than blindly deleting them | Some genuine extreme values remain |
+| D-2 | Candidate churn models | `outputs/model_comparison.csv` | Logistic Regression | Linear decision boundary may miss nonlinear relationships |
+| D-3 | Feature leakage alternatives | `outputs/leakage_model_comparison.csv` | Excluded leakage-prone features | Potentially useful information is not used |
+| D-4 | Outreach thresholds | `outputs/threshold_table.csv` | Threshold 0.30 | Business results depend on cost assumptions |
+| E-1 | One, two, or three extraction attempts | `outputs/extraction_tradeoff.csv` | Two attempts | Seven tickets remain rejected |
+| E-2 | Article/window retrieval, top-k and thresholds | `outputs/retrieval_eval.csv` | Article retrieval, top-k 3, threshold 0.30 | Retrieval may miss relevant knowledge |
+| E-4 | Baseline prompt and six-rule prompt | `outputs/prompt_ablation.csv` | Six-rule prompt | Strict rules can restrict some responses |
+
+## Decision Memo
+
+The project selects Logistic Regression for churn prediction because it provides a useful balance of predictive performance, interpretability, and computational efficiency. The outreach threshold is 0.30, which produced an estimated maximum net value of INR 27,160 under the tested assumptions.
+
+For structured ticket extraction, two attempts are selected: they increase accepted tickets from 230 to 293, while a third attempt adds no accepted tickets. For knowledge retrieval, article-level retrieval with top-k 3 and a threshold of 0.30 is selected.
+
+The risk-aware queue achieves a churn rate of 60.87% and a lift of 4.39 over the base churn rate. This helps prioritize retention attention but can push 17 Low-band tickets below higher-risk cases.
+
+Three important project risks are:
+1. The dataset is synthetic and may not represent real customer behaviour.
+2. The mock language model and hash-based embeddings are stand-ins for production AI models.
+3. Predicted churn probabilities and business thresholds depend on the training data and assumed business costs.
+
+The system should therefore be validated on real operational data before production deployment.
+
+## How to Run Part E
 
 Install dependencies:
 
@@ -253,14 +383,34 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Start the dashboard:
+Run structured extraction:
+
+```bash
+python part_e_extract.py
+```
+
+Run priority-queue generation:
+
+```bash
+python part_e_queue.py
+```
+
+Run the dashboard:
 
 ```bash
 python -m streamlit run app.py
 ```
 
+Run dashboard tests:
+
+```bash
+pytest -q tests/test_app.py
+```
+
 Open the local URL displayed in the terminal.
 
-## Project Status
+## Final Project Status
 
-Parts A, B, C, D and E developed as part of the Airtel Customer Churn Prediction Capstone Project.
+Parts A, B, C, D, and E are implemented as part of the Airtel Customer Churn Prediction Capstone Project.
+
+The project includes data ingestion and cleaning, database design, SQL analysis, statistical analysis, churn prediction, structured ticket extraction, RAG, prompt guardrails, an interactive dashboard, and churn-aware ticket prioritization.

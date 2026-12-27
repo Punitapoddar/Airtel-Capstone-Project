@@ -1,8 +1,18 @@
 
 from pathlib import Path
+import pandas as pd
+import streamlit as st
+
+
+import json
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+
+from mock_llm import FALLBACK, REFUSAL
+from rag import load_data as load_rag_data, make_article_chunks, make_window_chunks, retrieve_answer
+from guards import guard, RateLimiter
 
 # --------------------------------------------------
 # PAGE CONFIGURATION
@@ -63,7 +73,8 @@ page = st.sidebar.radio(
         "Customer Analytics",
         "Churn Risk Analysis",
         "Model Performance",
-        "Customer Explorer"
+        "Customer Explorer",
+        "Care Desk (RAG)"
     ]
 )
 
@@ -74,7 +85,20 @@ st.sidebar.info(
     "capstone project."
 )
 
+# --------------------------------------------------
+# RAG DATA CACHE
+# --------------------------------------------------
 
+@st.cache_resource
+def load_rag_store(strategy):
+    articles, questions = load_rag_data()
+
+    if strategy == "article":
+        chunks = make_article_chunks(articles)
+    else:
+        chunks = make_window_chunks(articles)
+
+    return chunks
 # --------------------------------------------------
 # HELPER FUNCTIONS
 # --------------------------------------------------
@@ -444,7 +468,63 @@ elif page == "Customer Explorer":
     else:
         st.info("Enter a Subscriber ID to view customer information.")
 
+# --------------------------------------------------
+# PAGE 6: CARE DESK (RAG)
+# --------------------------------------------------
 
+elif page == "Care Desk (RAG)":
+
+    st.title("Airtel Care Desk")
+    st.write("Ask questions about Airtel plans, billing and support.")
+
+    if "history" not in st.session_state:
+        st.session_state.history = []
+
+    question = st.text_input(
+        "Ask the care desk",
+        key="question"
+    )
+
+    if st.button("Ask", key="ask"):
+
+        decision = guard(question)
+
+        if decision != "allow":
+            outcome = f"Blocked: {decision}"
+            st.warning(outcome)
+
+        else:
+            with open(OUTPUT_DIR / "rag_choice.json", "r", encoding="utf-8") as f:
+                choice = json.load(f)
+
+            chunks = load_rag_store(choice["strategy"])
+
+            answer, _ = retrieve_answer(
+                question,
+                chunks,
+                int(choice["k"]),
+                float(choice["threshold"])
+            )
+
+            outcome = answer
+
+            if answer in (FALLBACK, REFUSAL):
+                st.error(answer)
+            else:
+                st.success(answer)
+
+        st.session_state.history.append({
+            "question": question,
+            "outcome": outcome
+        })
+
+    st.sidebar.markdown("### Care Desk History")
+
+    for item in st.session_state.history:
+        st.sidebar.markdown(f"**Q:** {item['question']}")
+        st.sidebar.markdown(f"**Result:** {item['outcome']}")
+
+    st.sidebar.divider()
 # --------------------------------------------------
 # FOOTER
 # --------------------------------------------------
